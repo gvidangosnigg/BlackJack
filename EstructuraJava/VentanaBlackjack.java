@@ -9,6 +9,8 @@ public class VentanaBlackjack extends JFrame {
     private Juego juego;
     private Jugador humano;
     private Crupier crupier;
+    private DialogoConfiguracion.Configuracion config;
+    private double saldoInicioRonda;
 
     private final PanelMano panelCrupier = new PanelMano();
     private final PanelMano panelJugador = new PanelMano();
@@ -27,7 +29,7 @@ public class VentanaBlackjack extends JFrame {
         super("Blackjack con habilidades");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         construirUI();
-        mostrarBienvenida();
+        DialogoBienvenida.mostrar(this, stats);
         nuevaPartida();
         pack();
         setMinimumSize(new Dimension(760, 640));
@@ -94,34 +96,28 @@ public class VentanaBlackjack extends JFrame {
         return p;
     }
 
-    private void mostrarBienvenida() {
-        String msg;
-        if (!stats.hayHistorial()) {
-            msg = "¡Bienvenido a Blackjack!\n\n"
-                + "Reglas:\n"
-                + "- Acércate a 21 sin pasarte.\n"
-                + "- Las figuras valen 10 y el As vale 11 u 1.\n"
-                + "- Blackjack (21 con dos cartas) paga 3:2.\n"
-                + "- El crupier pide carta con 16 o menos y se planta con 17 o más.\n"
-                + "- Las habilidades te dan ventajas especiales durante la ronda.";
-        } else {
-            msg = "Bienvenido de nuevo:\npartidas ganadas: " + stats.getGanadas()
-                + ", perdidas: " + stats.getPerdidas();
+    /** Abre la configuración y las habilidades. Devuelve false si el jugador cancela. */
+    private boolean nuevaPartida() {
+        boolean primera = (juego == null);
+        DialogoConfiguracion.Configuracion cfg =
+                DialogoConfiguracion.mostrar(this, config);
+        if (cfg == null) {
+            if (primera) System.exit(0);
+            return false;
         }
-        JOptionPane.showMessageDialog(this, msg, "Blackjack", JOptionPane.INFORMATION_MESSAGE);
-    }
-
-    private void nuevaPartida() {
-        humano = new Jugador("Jugador", 500);
+        config = cfg;
+        humano = new Jugador(cfg.nombre, cfg.fichas);
         List<Habilidad> elegidas = DialogoHabilidades.elegir(this);
         for (Habilidad h : elegidas) humano.agregarHabilidad(h);
-        juego = new Juego(humano);
+        juego = new Juego(humano, cfg.limiteCrupier);
         crupier = juego.getCrupier();
-        log.setText("¡Bienvenido! Tienes 500 fichas y " + elegidas.size() + " habilidad(es)\n");
+        log.setText("¡Bienvenido, " + cfg.nombre + "! Tienes " + cfg.fichas + " fichas y "
+                + elegidas.size() + " habilidad(es). El crupier se planta con " + cfg.limiteCrupier + ".\n");
         panelCrupier.setMano(null, false);
         panelJugador.setMano(null, false);
         modoApuesta();
         refrescar();
+        return true;
     }
 
     private void repartir() {
@@ -130,6 +126,7 @@ public class VentanaBlackjack extends JFrame {
             JOptionPane.showMessageDialog(this, "No tienes saldo suficiente");
             return;
         }
+        saldoInicioRonda = humano.getSaldo();
         juego.iniciar();
         humano.apostar(apuesta);
         juego.repartirInicial();
@@ -160,15 +157,34 @@ public class VentanaBlackjack extends JFrame {
         juego.jugarRonda();
         String resultado = juego.determinarGanador();
         volcarEventos();
-        if (juego.getUltimoResultado() > 0) stats.registrarVictoria();
-        else if (juego.getUltimoResultado() < 0) stats.registrarDerrota();
+        int r = juego.getUltimoResultado();
+        if (r > 0) stats.registrarVictoria();
+        else if (r < 0) stats.registrarDerrota();
         log.append(resultado + "\n");
         modoApuesta();
         refrescar();
+
+        Mano mj = humano.getMano(), mc = crupier.getMano();
+        DialogoResultado.mostrarRonda(this, r, detalleResultado(r, mj, mc),
+                mj.calcularValor(), mc.calcularValor(),
+                humano.getSaldo() - saldoInicioRonda, humano.getSaldo());
+
         if (humano.getSaldo() < 10) {
             btnRepartir.setEnabled(false);
-            JOptionPane.showMessageDialog(this, "Te quedaste sin fichas. Inicia una nueva partida");
+            if (DialogoResultado.mostrarSinFichas(this, humano.getNombre())) nuevaPartida();
+            else System.exit(0);
         }
+    }
+
+    /** Frase corta que explica por qué se ganó o perdió la ronda. */
+    private static String detalleResultado(int r, Mano mj, Mano mc) {
+        if (mj.sePasa()) return "Te pasaste de 21";
+        if (r > 0 && mj.esBlackjack()) return "¡Blackjack! Se paga 3:2";
+        if (r < 0 && mc.esBlackjack()) return "El crupier tiene Blackjack";
+        if (mc.sePasa()) return "El crupier se pasó de 21";
+        if (r > 0) return "Tu mano supera a la del crupier";
+        if (r < 0) return "La mano del crupier es mayor";
+        return "Mismos puntos: se devuelve la apuesta";
     }
 
     private void modoApuesta() {
@@ -197,7 +213,7 @@ public class VentanaBlackjack extends JFrame {
                 : ocultar ? String.valueOf(crupier.getMano().getCartas().get(0).getPuntos())
                           : String.valueOf(crupier.getMano().calcularValor());
         lblCrupier.setText("Crupier  (puntos: " + vc + ")");
-        lblJugador.setText("Jugador  (puntos: " + humano.getMano().calcularValor() + ")");
+        lblJugador.setText(humano.getNombre() + "  (puntos: " + humano.getMano().calcularValor() + ")");
         lblSaldo.setText(String.format("Saldo: %.0f fichas   |   Apuesta actual: %.0f",
                 humano.getSaldo(), humano.getApuesta()));
         StringBuilder sb = new StringBuilder("Habilidades: ");
