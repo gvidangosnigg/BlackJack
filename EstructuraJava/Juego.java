@@ -6,9 +6,11 @@ public class Juego {
     private List<Jugador> jugadores = new ArrayList<>();
     private int ultimoResultado; // >0 gana el humano, 0 empate, <0 pierde
 
-    public Juego(Jugador humano) {
+    public Juego(Jugador humano) { this(humano, 17); }
+
+    public Juego(Jugador humano, int limiteCrupier) {
         jugadores.add(humano);
-        jugadores.add(new Crupier());
+        jugadores.add(new Crupier(limiteCrupier));
     }
 
     public void iniciar() {
