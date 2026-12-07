@@ -11,6 +11,7 @@ public class VentanaBlackjack extends JFrame {
     private Crupier crupier;
     private DialogoConfiguracion.Configuracion config;
     private double saldoInicioRonda;
+    private int partidaId = -1; // id de la partida en la base de datos (-1 si no hay BD)
 
     private final PanelMano panelCrupier = new PanelMano();
     private final PanelMano panelJugador = new PanelMano();
@@ -29,6 +30,10 @@ public class VentanaBlackjack extends JFrame {
         super("Blackjack con habilidades");
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         construirUI();
+        if (!BaseDatos.disponible())
+            JOptionPane.showMessageDialog(this,
+                    "No se pudo conectar a MySQL, así que no se guardará nada.\n\n" + BaseDatos.getError(),
+                    "Sin base de datos", JOptionPane.WARNING_MESSAGE);
         DialogoBienvenida.mostrar(this, stats);
         nuevaPartida();
         pack();
@@ -110,6 +115,7 @@ public class VentanaBlackjack extends JFrame {
         List<Habilidad> elegidas = DialogoHabilidades.elegir(this);
         for (Habilidad h : elegidas) humano.agregarHabilidad(h);
         juego = new Juego(humano, cfg.limiteCrupier);
+        partidaId = BaseDatos.crearPartida(cfg.nombre, cfg.fichas, cfg.limiteCrupier, elegidas);
         crupier = juego.getCrupier();
         log.setText("¡Bienvenido, " + cfg.nombre + "! Tienes " + cfg.fichas + " fichas y "
                 + elegidas.size() + " habilidad(es). El crupier se planta con " + cfg.limiteCrupier + ".\n");
@@ -165,9 +171,11 @@ public class VentanaBlackjack extends JFrame {
         refrescar();
 
         Mano mj = humano.getMano(), mc = crupier.getMano();
+        double cambio = humano.getSaldo() - saldoInicioRonda;
+        BaseDatos.guardarRonda(partidaId, (int) humano.getApuesta(), mj.calcularValor(),
+                mc.calcularValor(), r, (int) Math.round(cambio));
         DialogoResultado.mostrarRonda(this, r, detalleResultado(r, mj, mc),
-                mj.calcularValor(), mc.calcularValor(),
-                humano.getSaldo() - saldoInicioRonda, humano.getSaldo());
+                mj.calcularValor(), mc.calcularValor(), cambio, humano.getSaldo());
 
         if (humano.getSaldo() < 10) {
             btnRepartir.setEnabled(false);
